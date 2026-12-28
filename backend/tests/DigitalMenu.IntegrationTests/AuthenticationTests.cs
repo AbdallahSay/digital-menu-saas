@@ -231,10 +231,16 @@ public sealed class AuthenticationTests
     [Fact]
     public async Task Bootstrap_refuses_production_before_any_database_access()
     {
-        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseEnvironment("Production"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => DevelopmentBootstrap.RunAsync(factory.Services,
-            factory.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostEnvironment>(),
-            factory.Services.GetRequiredService<IConfiguration>()));
+        await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseEnvironment("Production")
+            .UseSetting("Listeners:ClientPort", "5080").UseSetting("Listeners:SsrPort", "5081").UseSetting("DataProtection:KeysPath", TestKeys.Shared)
+            // Everything else is valid, so only the environment can be the reason. The database does not exist.
+            .UseSetting("ConnectionStrings:MenuDatabase", "Server=(localdb)\\DigitalMenuF02;Database=DigitalMenu_Dev_Never;Integrated Security=true")
+            .UseSetting("Bootstrap:Email", "admin@example.test").UseSetting("Bootstrap:Password", "F03!" + Guid.NewGuid().ToString("N")));
+        var services = factory.Services; // Starts outside the assertion, so a refused start cannot pass for a refused bootstrap.
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => DevelopmentBootstrap.RunAsync(services,
+            services.GetRequiredService<Microsoft.Extensions.Hosting.IHostEnvironment>(),
+            services.GetRequiredService<IConfiguration>()));
+        Assert.Contains("explicitly configured Development database", refused.Message);
     }
 
     [Fact]

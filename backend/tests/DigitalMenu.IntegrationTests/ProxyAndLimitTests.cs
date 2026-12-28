@@ -146,6 +146,9 @@ public sealed class ProxyAndLimitTests
             Assert.Equal(HttpStatusCode.TooManyRequests, (await finished).StatusCode);
             Assert.NotNull((await finished).Headers.RetryAfter);
         }
+        // The admitted calls may reach the reader after the refusals come back.
+        for (var i = 0; i < 200 && app.Reader.Calls < RateLimits.SsrConcurrent; i++) await Task.Delay(50);
+        await Task.Delay(200);
         Assert.Equal(RateLimits.SsrConcurrent, app.Reader.Calls);
         // Both answers come after the limits. 400: invalid language, refused before the held reader.
         Assert.Equal(HttpStatusCode.OK, (await app.Send(app.Client, "/api/v1/auth/csrf", "203.0.113.1")).StatusCode);
@@ -186,6 +189,21 @@ public sealed class ProxyAndLimitTests
         Assert.Equal(HttpStatusCode.BadRequest, (await factory.CreateClient().SendAsync(request)).StatusCode);
     }
 
+    [Fact]
+    public async Task Readiness_answers_this_machine_only_even_if_the_proxy_forwards_it()
+    {
+        await using var app = new App();
+        const string ready = "/api/health/ready";
+        // Reached: unhealthy, because these tests have no database.
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await app.Send(app.Client, ready)).StatusCode);
+        // A visitor, a visitor claiming to be local, and a proxy that appended (headers then ignored).
+        foreach (var address in new[] { "203.0.113.1", "127.0.0.1", "127.0.0.1, 203.0.113.1" })
+            Assert.Equal(HttpStatusCode.NotFound, (await app.Send(app.Client, ready, address)).StatusCode);
+        // A proxy that sets no forwarded header but passes the public host.
+        Assert.Equal(HttpStatusCode.NotFound, (await app.Send(app.Client, ready, host: "menu.example.test")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await app.Send(app.Client, "/api/health/live", "203.0.113.1", host: "menu.example.test")).StatusCode);
+    }
+
     private sealed class StubReader : IPublicMenuReader
     {
         private int calls;
@@ -219,6 +237,7 @@ public sealed class ProxyAndLimitTests
             }
             factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseEnvironment("Production")
                 .UseSetting("Listeners:ClientPort", Client.ToString()).UseSetting("Listeners:SsrPort", Ssr.ToString())
+                .UseSetting("DataProtection:KeysPath", TestKeys.Shared)
                 .ConfigureServices(s => s.Replace(ServiceDescriptor.Singleton<IPublicMenuReader>(Reader))));
             factory.UseKestrel();
             factory.StartServer();
