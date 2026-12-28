@@ -1,4 +1,4 @@
-using System.Threading.RateLimiting;
+using DigitalMenu.Api.Hosting;
 using DigitalMenu.Application;
 
 namespace DigitalMenu.Api.Public;
@@ -9,13 +9,10 @@ public static class PublicMenus
     public static void AddPublicMenus(this IServiceCollection services)
     {
         services.AddScoped<IPublicMenuReader, DigitalMenu.Infrastructure.Persistence.PublicMenuReader>();
-        services.AddRateLimiter(o => o.AddPolicy("public-menu", context => RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
-            { PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 })));
     }
     public static void MapPublicMenus(this WebApplication app)
     {
-        var group = app.MapGroup("/api/v1/public").AllowAnonymous().RequireRateLimiting("public-menu").WithMetadata(new PublicMenuMetadata());
+        var group = app.MapGroup("/api/v1/public").AllowAnonymous().RequireRateLimiting(RateLimits.PublicMenu).WithMetadata(new PublicMenuMetadata());
         group.MapGet("/menus/{publicCode}", (string publicCode, string? lang, IPublicMenuReader reader, CancellationToken ct) => Get(publicCode, false, lang, reader, ct))
             .Produces<PublicMenu>().ProducesProblem(400).ProducesProblem(404).ProducesProblem(429).ProducesProblem(503);
         group.MapGet("/restaurants/by-slug/{slug}", (string slug, string? lang, IPublicMenuReader reader, CancellationToken ct) => Get(slug, true, lang, reader, ct))

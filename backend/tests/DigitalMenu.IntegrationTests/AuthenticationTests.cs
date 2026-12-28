@@ -110,6 +110,23 @@ public sealed class AuthenticationTests
     }
 
     [SqlServerFact]
+    public async Task Session_calls_and_sign_in_attempts_have_separate_limits()
+    {
+        await using var fixture = await AuthFixture.Create();
+        var browser = new Browser(fixture.Factory);
+        await browser.Csrf();
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.Login(fixture.Password)).StatusCode);
+        await browser.Csrf();
+        for (var i = 0; i < 20; i++) Assert.Equal(HttpStatusCode.OK, (await browser.Send(HttpMethod.Get, "/me")).StatusCode);
+        // One attempt is used, so nine remain. 409: already signed in.
+        for (var i = 0; i < 9; i++) Assert.Equal(HttpStatusCode.Conflict, (await browser.Login(fixture.Password)).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await browser.Login(fixture.Password)).StatusCode);
+        // An exhausted sign-in allowance must not break a signed-in owner's session.
+        Assert.Equal(HttpStatusCode.OK, (await browser.Send(HttpMethod.Get, "/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await browser.Send(HttpMethod.Post, "/logout")).StatusCode);
+    }
+
+    [SqlServerFact]
     public async Task Suspension_inactive_membership_and_stamp_changes_revoke_access()
     {
         await using var fixture = await AuthFixture.Create();

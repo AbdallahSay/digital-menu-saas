@@ -68,7 +68,10 @@ app.get('/sitemap.xml', (_req, res) =>
 
 app.use(secureAssets(join(import.meta.dirname, '../browser'), isMainModule(import.meta.url)));
 
+// Seconds. Covers a rate-limited, slow or unreachable API: all look the same to a visitor.
+const retryAfter = '5';
 function unavailable(res: express.Response) {
+  res.setHeader('Retry-After', retryAfter);
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res
     .status(503)
@@ -105,6 +108,7 @@ app.get('/m/:publicCode', async (req, res) => {
     return;
   }
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  if (page.status === 503) res.setHeader('Retry-After', retryAfter);
   res
     .status(page.status)
     .type('html')
@@ -119,6 +123,7 @@ app.get('/r/:slug', async (req, res, next) => {
   }
   const page = await publicPage(req.params['slug'], false, req.originalUrl.split('?')[1] ?? '');
   if (page.status !== 200) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  if (page.status === 503) res.setHeader('Retry-After', retryAfter);
   try {
     // Fresh request/context per render; never pass cookies, Authorization or Host.
     const request = new Request(

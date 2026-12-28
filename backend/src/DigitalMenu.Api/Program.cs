@@ -1,5 +1,6 @@
 using DigitalMenu.Api.Auth;
 using DigitalMenu.Api.Catalog;
+using DigitalMenu.Api.Hosting;
 using DigitalMenu.Api.Media;
 using DigitalMenu.Api.Platform;
 using DigitalMenu.Api.Public;
@@ -9,6 +10,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
+var listeners = builder.AddListeners();
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<TenantProblemHandler>();
@@ -25,6 +27,7 @@ builder.Services.AddHealthChecks();
 builder.Services.AddMenuIdentity(builder.Configuration);
 builder.Services.AddMenuMedia(builder.Environment, builder.Configuration);
 builder.Services.AddPublicMenus();
+builder.Services.AddMenuRateLimits();
 builder.Services.AddDevelopmentOnboarding(builder.Environment, builder.Configuration);
 builder.Services.AddSingleton<IRestaurantPublicCodeGenerator, CryptographicPublicCodeGenerator>();
 builder.Services.Configure<Microsoft.AspNetCore.Identity.DataProtectionTokenProviderOptions>(options =>
@@ -43,6 +46,7 @@ if (args.Contains("--bootstrap-admin=true", StringComparer.Ordinal))
     await DevelopmentBootstrap.RunAsync(app.Services, app.Environment, app.Configuration);
     return;
 }
+app.UseProxyClientAddress(listeners);
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.Use(async (context, next) =>
@@ -54,11 +58,15 @@ app.Use(async (context, next) =>
     context.Response.Headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
     await next(context);
 });
+app.UseSsrListenerBoundary(listeners);
+// Limits run before authentication, whose session check costs database queries. Photo upload is the
+// exception: its allowance belongs to the signed-in owner, so it is limited after authorization.
+app.UseWhen(context => !IsUpload(context), branch => branch.UseRateLimiter());
 // Public projections never authenticate cookies or produce identity-specific SQL/Set-Cookie.
 app.UseWhen(context => context.GetEndpoint()?.Metadata.GetMetadata<PublicMenuMetadata>() is null,
     branch => branch.UseAuthentication());
 app.UseAuthorization();
-app.UseRateLimiter();
+app.UseWhen(IsUpload, branch => branch.UseRateLimiter());
 app.Use(async (context, next) =>
 {
     if ((context.Request.Path.StartsWithSegments("/api/v1/auth") || context.Request.Path.StartsWithSegments("/api/v1/platform") || context.Request.Path.StartsWithSegments("/api/v1/admin")) && !context.Request.IsHttps)
@@ -107,5 +115,7 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi("/api/openapi/{documentName}.json").AllowAnonymous();
 }
 app.Run();
+
+static bool IsUpload(HttpContext context) => context.GetEndpoint()?.Metadata.GetMetadata<MediaUploadMetadata>() is not null;
 
 public partial class Program;

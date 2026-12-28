@@ -35,7 +35,8 @@ public sealed class DevelopmentOnboardingTests
     public async Task Local_delivery_is_unavailable_without_both_explicit_activation_and_Development(string environment, bool enabled)
     {
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseEnvironment(environment)
-            .UseSetting("DevelopmentOnboarding:Enabled", enabled.ToString()));
+            .UseSetting("DevelopmentOnboarding:Enabled", enabled.ToString())
+            .UseSetting("Listeners:ClientPort", "5080").UseSetting("Listeners:SsrPort", "5081")); // Required outside Development.
         Assert.IsType<UnconfiguredOwnerOnboardingDelivery>(factory.Services.GetRequiredService<IOwnerOnboardingDelivery>());
         Assert.False(factory.Services.GetRequiredService<IOwnerOnboardingDelivery>().IsAvailable);
         Assert.DoesNotContain(factory.Services.GetServices<IHostedService>(), s => s is DevelopmentPipeDelivery);
