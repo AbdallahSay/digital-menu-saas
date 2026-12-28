@@ -7,8 +7,10 @@ hosting remains unresolved. P0 production host approval is not asserted.
 ## What exists
 
 - API -> Application/Infrastructure -> Domain project references, .NET 10.0.400
-  SDK and ASP.NET OpenAPI/Mvc.Testing 10.0.11, NuGet lock files.
-- Angular/CLI/SSR 22.2.2, Node 24.19.0, TypeScript 6.0.3 and exact npm
+  SDK and ASP.NET OpenAPI/Mvc.Testing 10.0.16, NuGet lock files. Any server that runs
+  the API needs ASP.NET Core runtime 10.0.16 or later: CVE-2026-133289 is also in the
+  shared runtime, which the packages do not replace.
+- Angular 22.2.2, CLI/build/SSR 22.3.2, Node 24.19.0, TypeScript 6.0.3 and exact npm
   dependencies with package-lock.json. Versions were selected from npm's
   published stable dist tags; Angular's package requires Node ^24.15.0.
   Compatibility reference: https://angular.dev/reference/versions.
