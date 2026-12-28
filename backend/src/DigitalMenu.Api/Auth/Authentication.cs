@@ -1,11 +1,10 @@
 using System.ComponentModel.DataAnnotations;
-using System.Threading.RateLimiting;
+using DigitalMenu.Api.Hosting;
 using DigitalMenu.Domain;
 using DigitalMenu.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace DigitalMenu.Api.Auth;
@@ -59,13 +58,6 @@ public static class Authentication
             options.Cookie.HttpOnly = true;
             options.Cookie.SameSite = SameSiteMode.Strict;
         });
-        services.AddRateLimiter(options =>
-        {
-            options.OnRejected = (context, _) => new ValueTask(Results.Problem(statusCode: 429, title: "Too many requests.").ExecuteAsync(context.HttpContext));
-            options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions
-                { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true }));
-        });
         return services;
     }
 
@@ -81,7 +73,7 @@ public static class Authentication
 
     public static void MapMenuAuthentication(this WebApplication app)
     {
-        var group = app.MapGroup("/api/v1/auth").RequireRateLimiting("auth");
+        var group = app.MapGroup("/api/v1/auth").RequireRateLimiting(RateLimits.Session);
         group.MapGet("/csrf", (HttpContext context, IAntiforgery antiforgery) =>
         {
             if (!context.Request.IsHttps) return Results.Problem(statusCode: 400, title: "HTTPS is required.");
@@ -112,7 +104,7 @@ public static class Authentication
                 return Results.Problem(statusCode: 401, title: "Invalid credentials.");
             await signIn.SignInAsync(user, isPersistent: false);
             return Results.NoContent();
-        }).AllowAnonymous();
+        }).AllowAnonymous().RequireRateLimiting(RateLimits.SignIn);
         group.MapPost("/logout", async (HttpContext context, UserManager<ApplicationUser> users, SignInManager<ApplicationUser> signIn) =>
         {
             var user = await users.GetUserAsync(context.User);

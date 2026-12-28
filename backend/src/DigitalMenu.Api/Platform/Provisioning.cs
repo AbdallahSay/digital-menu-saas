@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using DigitalMenu.Api.Hosting;
 using DigitalMenu.Domain;
 using DigitalMenu.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
@@ -91,7 +92,7 @@ public static partial class Provisioning
                 ? Task.FromResult(Problem(400, "IsPublished is required."))
                 : Change(id, null, request.IsPublished, request.RowVersion, db, context, ct))
             .Produces<RestaurantResponse>().ProducesProblem(400).ProducesProblem(404).ProducesProblem(412);
-        app.MapPost("/api/v1/auth/onboarding", CompleteOnboarding).AllowAnonymous().RequireRateLimiting("auth")
+        app.MapPost("/api/v1/auth/onboarding", CompleteOnboarding).AllowAnonymous().RequireRateLimiting(RateLimits.SignIn)
             .Produces(204).ProducesProblem(400).ProducesProblem(409).ProducesProblem(429);
     }
 

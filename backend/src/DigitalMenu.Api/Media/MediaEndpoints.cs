@@ -1,4 +1,4 @@
-using System.Threading.RateLimiting;
+using DigitalMenu.Api.Hosting;
 using DigitalMenu.Application;
 using DigitalMenu.Domain;
 using Microsoft.AspNetCore.Http.Features;
@@ -29,16 +29,6 @@ public static class MediaEndpoints
             o.MultipartBoundaryLengthLimit = 128;
             o.ValueLengthLimit = 128;
             o.ValueCountLimit = 8;
-        });
-        services.AddRateLimiter(o =>
-        {
-            o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-                context.GetEndpoint()?.Metadata.GetMetadata<MediaUploadMetadata>() is not null
-                    ? RateLimitPartition.GetConcurrencyLimiter("media", _ => new ConcurrencyLimiterOptions { PermitLimit = 2, QueueLimit = 0 })
-                    : RateLimitPartition.GetNoLimiter("other"));
-            o.AddPolicy("media-upload", context => RateLimitPartition.GetFixedWindowLimiter(
-                context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "anonymous", _ => new FixedWindowRateLimiterOptions
-                { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         });
     }
     private static async Task<MenuItem> Item(ITenantDataSession session, Guid id, CancellationToken ct)
@@ -111,7 +101,7 @@ public static class MediaEndpoints
                 throw;
             }
             return Results.Json(new ImageResponse(image.Id, item.Id, image.Width, image.Height, image.ContentType, image.SortOrder), statusCode: 201);
-        }).RequireRateLimiting("media-upload").WithMetadata(new MediaUploadMetadata());
+        }).RequireRateLimiting(RateLimits.MediaUpload).WithMetadata(new MediaUploadMetadata());
         group.MapDelete("/{imageId:guid}", async (Guid id, Guid imageId, HttpContext context, ITenantDataSession session,
             IImageStorage storage, ILoggerFactory loggers, CancellationToken ct) =>
         {

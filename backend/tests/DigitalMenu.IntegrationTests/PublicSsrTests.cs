@@ -136,6 +136,7 @@ public sealed class PublicSsrTests(Xunit.Abstractions.ITestOutputHelper output)
                         request.Headers.TryAddWithoutValidation("Accept-Encoding", encoding);
                         using var response = await client.SendAsync(request);
                         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+                        Assert.Equal(TimeSpan.FromSeconds(5), response.Headers.RetryAfter?.Delta);
                     }
             Assert.Empty(credentials);
         }

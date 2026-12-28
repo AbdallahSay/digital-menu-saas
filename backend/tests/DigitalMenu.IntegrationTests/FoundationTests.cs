@@ -42,5 +42,6 @@ public class FoundationTests
     }
 
     private static WebApplicationFactory<Program> Factory(string environment) =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment(environment));
+        new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder.UseEnvironment(environment)
+            .UseSetting("Listeners:ClientPort", "5080").UseSetting("Listeners:SsrPort", "5081")); // Required outside Development; TestServer opens no port.
 }

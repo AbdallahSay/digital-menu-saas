@@ -23,9 +23,9 @@
   No client RestaurantId selects scope; CRUD tenant authorization remains F05.
 - The session cookie is `__Host-DigitalMenu.Session`, Secure, HttpOnly,
   SameSite=Strict, Path=/, no Domain, browser-session persistence, with a fixed
-  30-minute server ticket lifetime. Responses are no-store. All auth routes
-  share a per-remote-IP limit of 10 requests/minute, queue 0; rejection is 429
-  ProblemDetails. Five bad passwords lock an account for 15 minutes.
+  30-minute server ticket lifetime. Responses are no-store. Limits are
+  per client address: `login` and `onboarding` share 10 requests/minute; `csrf`,
+  `me` and `logout` share a separate 60/minute. See "Request limits" below. Five bad passwords lock an account for 15 minutes.
 - Unsupported MFA-enabled accounts fail closed; no MFA completion route is
   provided. No public registration or general password reset. F04 adds the
   invitation-only onboarding endpoint and privileged provisioning described below.
@@ -403,6 +403,31 @@ No `RestaurantId`, `UserId`, status internals, private drafts, e-mail, storage b
 - Responses remain no-store. One F09 fetch per SSR render; request-scoped sanitized
   transfer state avoids a duplicate initial hydration fetch. It is not a shared
   cache. Body reads have a 5-second deadline and 16 MiB limit, with F09's existing
+## Request limits
+
+| Calls | Key | Limit |
+| --- | --- | --- |
+| `POST /auth/login`, `POST /auth/onboarding` | Client address | 10 a minute, shared |
+| `GET /auth/csrf`, `GET /auth/me`, `POST /auth/logout` | Client address | 60 a minute, shared |
+| `/api/v1/public/*` from a browser | Client address | 120 a minute |
+| `/api/v1/public/*` from server rendering | The SSR listener | 50 a second, burst 200, 32 at once, 100 waiting |
+| Photo upload | Owner; whole platform | 10 a minute; 2 at once |
+
+- A refused call gets 429 ProblemDetails with `Retry-After` in seconds.
+- An IPv6 client is its /64 network.
+- Server-rendered pages turn an API 429, timeout or failure into 503 with `Retry-After: 5`.
+- `Listeners:ClientPort` and `Listeners:SsrPort` are required outside Development; a missing or
+  invalid one stops the start. When set, .NET listens on 127.0.0.1 on those two ports only and ignores
+  `ASPNETCORE_URLS`. Forwarded headers are read only on the client port and only from 127.0.0.1.
+  Development may omit both; forwarded headers are then ignored.
+- Limits run before authentication, so refused session calls count too. Photo upload is limited
+  after it, because its allowance belongs to the owner.
+- The proxy must **overwrite** `X-Forwarded-For` and `X-Forwarded-Proto` with one value each.
+  Appending makes .NET ignore both, and sign-in then returns 400.
+- The SSR port answers only `GET /api/v1/public/*`; anything else is 404.
+- `PUBLIC_API_ORIGIN` of the Node server must point to the SSR port. Node's default is the client
+  port, where all visitors would share one allowance.
+
   100-category/1000-item bounds; invalid data fails closed without truncation.
 - Actual pages have title, description, one H1, validated canonical (without query
   parameters), correct lang/dir and robots. English is a query variant of the same
