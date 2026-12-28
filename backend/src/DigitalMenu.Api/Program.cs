@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 var listeners = builder.AddListeners();
+builder.AddMenuKeyStorage();
 builder.Services.AddOpenApi();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<TenantProblemHandler>();
@@ -23,7 +24,7 @@ builder.Services.AddScoped<ITenantDataSession, TenantDataSession>();
 builder.Services.AddScoped<IAuthorizationHandler, TenantOwnerHandler>();
 builder.Services.AddScoped<IAuthorizationHandler, TenantRestaurantHandler>();
 builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);
-builder.Services.AddHealthChecks();
+builder.Services.AddMenuHealth();
 builder.Services.AddMenuIdentity(builder.Configuration);
 builder.Services.AddMenuMedia(builder.Environment, builder.Configuration);
 builder.Services.AddPublicMenus();
@@ -46,6 +47,7 @@ if (args.Contains("--bootstrap-admin=true", StringComparer.Ordinal))
     await DevelopmentBootstrap.RunAsync(app.Services, app.Environment, app.Configuration);
     return;
 }
+app.VerifyKeyStorage();
 app.UseProxyClientAddress(listeners);
 app.UseExceptionHandler();
 app.UseStatusCodePages();
@@ -59,11 +61,15 @@ app.Use(async (context, next) =>
     await next(context);
 });
 app.UseSsrListenerBoundary(listeners);
+app.UseLocalOnlyEndpoints(listeners);
 // Limits run before authentication, whose session check costs database queries. Photo upload is the
 // exception: its allowance belongs to the signed-in owner, so it is limited after authorization.
 app.UseWhen(context => !IsUpload(context), branch => branch.UseRateLimiter());
+// Without this mark, WebApplication does not see the conditional call below and adds its own authentication
+// before everything above, limits included. A test fails if a framework update renames the key.
+((IApplicationBuilder)app).Properties["__AuthenticationMiddlewareSet"] = true;
 // Public projections never authenticate cookies or produce identity-specific SQL/Set-Cookie.
-app.UseWhen(context => context.GetEndpoint()?.Metadata.GetMetadata<PublicMenuMetadata>() is null,
+app.UseWhen(context => context.GetEndpoint()?.Metadata.GetMetadata<PublicMenuMetadata>() is null && !context.IsHealthCheck(),
     branch => branch.UseAuthentication());
 app.UseAuthorization();
 app.UseWhen(IsUpload, branch => branch.UseRateLimiter());
@@ -107,9 +113,7 @@ app.MapCategories();
 app.MapItems();
 app.MapMenuMedia();
 app.MapPublicMenus();
-app.MapHealthChecks("/api/health/live").AllowAnonymous();
-// No external dependencies yet; readiness currently equals liveness.
-app.MapHealthChecks("/api/health/ready").AllowAnonymous();
+app.MapMenuHealth();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi("/api/openapi/{documentName}.json").AllowAnonymous();

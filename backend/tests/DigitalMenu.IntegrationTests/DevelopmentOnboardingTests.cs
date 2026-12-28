@@ -36,7 +36,8 @@ public sealed class DevelopmentOnboardingTests
     {
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.UseEnvironment(environment)
             .UseSetting("DevelopmentOnboarding:Enabled", enabled.ToString())
-            .UseSetting("Listeners:ClientPort", "5080").UseSetting("Listeners:SsrPort", "5081")); // Required outside Development.
+            .UseSetting("Listeners:ClientPort", "5080").UseSetting("Listeners:SsrPort", "5081")
+            .UseSetting("DataProtection:KeysPath", TestKeys.Shared)); // Required outside Development.
         Assert.IsType<UnconfiguredOwnerOnboardingDelivery>(factory.Services.GetRequiredService<IOwnerOnboardingDelivery>());
         Assert.False(factory.Services.GetRequiredService<IOwnerOnboardingDelivery>().IsAvailable);
         Assert.DoesNotContain(factory.Services.GetServices<IHostedService>(), s => s is DevelopmentPipeDelivery);

@@ -32,9 +32,9 @@
 - Full decisions, bootstrap restrictions, exact verification commands and
   release blockers: [F03 verification](../backend/F03-VERIFICATION.md).
 
-F01 implements only anonymous GET /api/health/live and /api/health/ready (200
-plain text Healthy, no dependency details), and Development-only
-/api/openapi/v1.json. Readiness equals liveness until dependencies exist.
+F01 implements only anonymous GET /api/health/live and /api/health/ready (plain
+text, no dependency details), and Development-only /api/openapi/v1.json. See
+"Health and session keys" below for what each one checks.
 All other API paths challenge anonymous requests with 401 ProblemDetails.
 There are no menu, admin, login, mutation or persistence endpoints in F01.
 The Angular demo is an immutable fake public fixture, not the F09 projection.
@@ -403,6 +403,34 @@ No `RestaurantId`, `UserId`, status internals, private drafts, e-mail, storage b
 - Responses remain no-store. One F09 fetch per SSR render; request-scoped sanitized
   transfer state avoids a duplicate initial hydration fetch. It is not a shared
   cache. Body reads have a 5-second deadline and 16 MiB limit, with F09's existing
+  100-category/1000-item bounds; invalid data fails closed without truncation.
+- Actual pages have title, description, one H1, validated canonical (without query
+  parameters), correct lang/dir and robots. English is a query variant of the same
+  canonical; no fictitious hreflang. Detailed live sitemap/JSON-LD and historical
+  slug redirects remain S02; current sitemap still lists only the demo fixture.
+
+## Health and session keys
+
+| Call | 200 `Healthy` means | Reachable from |
+| --- | --- | --- |
+| `GET /api/health/live` | The process answers. It does not check SQL Server | The client port |
+| `GET /api/health/ready` | A real menu table was read within 3 seconds; otherwise 503 `Unhealthy` | This machine only, by a loopback host name; anything else gets 404 |
+
+- The proxy must also return 404 for `/api/health/ready`. The API recognises a proxied request by its
+  forwarded headers or public host, so it cannot refuse one that carries neither.
+- Neither call checks a session. Without `Listeners:*` (Development only), readiness is not restricted.
+- `DataProtection:KeysPath` is required outside Development. It holds the keys behind session
+  cookies, CSRF tokens and setup links, so they survive a new release folder. The API refuses to
+  start unless it is an absolute path to an existing, writable directory outside the application
+  folder (links are followed) that other accounts cannot access (mode 0700 on Linux), and its
+  keys can be used.
+- Use one fixed path outside **all** releases, such as `/var/lib/digital-menu/keys`. The API cannot
+  recognise the folder of another release. Never run the API as root: it may leave a key file that
+  the service account cannot read.
+- The working directory must be the application folder. A filesystem root is refused.
+- Whoever can read that directory can forge a session. The keys are stored unencrypted: file
+  permissions are the protection. Losing them signs everyone out and voids open setup links.
+
 ## Request limits
 
 | Calls | Key | Limit |
@@ -427,12 +455,6 @@ No `RestaurantId`, `UserId`, status internals, private drafts, e-mail, storage b
 - The SSR port answers only `GET /api/v1/public/*`; anything else is 404.
 - `PUBLIC_API_ORIGIN` of the Node server must point to the SSR port. Node's default is the client
   port, where all visitors would share one allowance.
-
-  100-category/1000-item bounds; invalid data fails closed without truncation.
-- Actual pages have title, description, one H1, validated canonical (without query
-  parameters), correct lang/dir and robots. English is a query variant of the same
-  canonical; no fictitious hreflang. Detailed live sitemap/JSON-LD and historical
-  slug redirects remain S02; current sitemap still lists only the demo fixture.
   Production hosting/media and S03/U04 work remain outstanding.
 
 Reproduction, SQL/SSR evidence and limitations: [S01 verification](../frontend/S01-VERIFICATION.md).
